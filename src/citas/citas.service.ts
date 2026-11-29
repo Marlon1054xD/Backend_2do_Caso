@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Not, Repository } from 'typeorm';
@@ -11,6 +12,7 @@ import { UsuarioAutenticado } from '../auth/interfaces/usuario-autenticado.inter
 import { Medico } from '../medicos/entities/medico.entity';
 import { Paciente } from '../pacientes/entities/paciente.entity';
 import { Rol } from '../usuarios/enums/rol.enum';
+import { MailService } from '../mail/mail.service';
 import { ActualizarEstadoCitaDto } from './dto/actualizar-estado-cita.dto';
 import { CrearCitaDto } from './dto/crear-cita.dto';
 import { RespuestaCitaDto } from './dto/respuesta-cita.dto';
@@ -28,6 +30,8 @@ export class CitasService {
     private readonly medicosRepository: Repository<Medico>,
     @InjectRepository(Paciente)
     private readonly pacientesRepository: Repository<Paciente>,
+    @Optional()
+    private readonly mailService?: MailService,
   ) {}
 
   async create(
@@ -36,7 +40,7 @@ export class CitasService {
   ): Promise<RespuestaCitaDto> {
     this.validateFutureDateTime(input.fecha, input.hora);
 
-    return this.dataSource.transaction(async (manager) => {
+    const resultado = await this.dataSource.transaction(async (manager) => {
       const medico = await manager.getRepository(Medico).findOne({
         where: { id: input.medicoId },
         relations: { usuario: true },
@@ -97,8 +101,25 @@ export class CitasService {
           medico,
         }),
       );
-      return this.toResponse(cita, paciente, medico);
+      return {
+        respuesta: this.toResponse(cita, paciente, medico),
+        pacienteEmail: paciente.usuario.email,
+      };
     });
+
+    if (this.mailService) {
+      await this.mailService.enviarConfirmacionReserva({
+        citaId: resultado.respuesta.id,
+        pacienteNombre: resultado.respuesta.paciente.nombre,
+        pacienteEmail: resultado.pacienteEmail,
+        medicoNombre: resultado.respuesta.medico.nombre,
+        especialidad: resultado.respuesta.medico.especialidad,
+        fecha: resultado.respuesta.fecha,
+        hora: resultado.respuesta.hora,
+      });
+    }
+
+    return resultado.respuesta;
   }
 
   async findAll(usuario: UsuarioAutenticado): Promise<RespuestaCitaDto[]> {
@@ -217,7 +238,7 @@ export class CitasService {
       );
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    const resultado = await this.dataSource.transaction(async (manager) => {
       await this.lockMedico(manager, citaInicial.medico.id);
       const cita = await this.findCitaWithRelations(
         id,
@@ -246,6 +267,20 @@ export class CitasService {
       const guardada = await manager.getRepository(Cita).save(cita);
       return this.toResponse(guardada, cita.paciente, cita.medico);
     });
+
+    if (this.mailService) {
+      await this.mailService.enviarCancelacionCita({
+        citaId: resultado.id,
+        pacienteNombre: citaInicial.paciente.usuario.nombre,
+        pacienteEmail: citaInicial.paciente.usuario.email,
+        medicoNombre: citaInicial.medico.usuario.nombre,
+        especialidad: citaInicial.medico.especialidad,
+        fecha: resultado.fecha,
+        hora: resultado.hora,
+      });
+    }
+
+    return resultado;
   }
 
   private async lockMedico(

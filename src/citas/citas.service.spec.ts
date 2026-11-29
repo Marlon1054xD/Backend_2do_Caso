@@ -9,6 +9,7 @@ import type { UsuarioAutenticado } from '../auth/interfaces/usuario-autenticado.
 import { Medico } from '../medicos/entities/medico.entity';
 import { Paciente } from '../pacientes/entities/paciente.entity';
 import { Rol } from '../usuarios/enums/rol.enum';
+import { MailService } from '../mail/mail.service';
 import { ActualizarEstadoCitaDto } from './dto/actualizar-estado-cita.dto';
 import { CrearCitaDto } from './dto/crear-cita.dto';
 import { CitasService } from './citas.service';
@@ -89,6 +90,10 @@ describe('CitasService', () => {
       return managerPacienteRepository;
     }),
   } as unknown as EntityManager;
+  const mailService = {
+    enviarConfirmacionReserva: jest.fn().mockResolvedValue(undefined),
+    enviarCancelacionCita: jest.fn().mockResolvedValue(undefined),
+  } as unknown as MailService;
   const dataSource = {
     transaction: jest.fn(
       async (
@@ -101,6 +106,7 @@ describe('CitasService', () => {
     citaRepository,
     medicoRepository,
     pacienteRepository,
+    mailService,
   );
 
   const input: CrearCitaDto = {
@@ -150,6 +156,12 @@ describe('CitasService', () => {
       id: paciente.id,
       nombre: pacienteUsuario.nombre,
     });
+    expect(mailService.enviarConfirmacionReserva).toHaveBeenCalledWith(
+      expect.objectContaining({
+        citaId: result.id,
+        pacienteEmail: pacienteUsuario.email,
+      }),
+    );
     expect(JSON.stringify(result)).not.toContain('password');
   });
 
@@ -162,6 +174,7 @@ describe('CitasService', () => {
       ConflictException,
     );
     expect(managerCitaRepository.save).not.toHaveBeenCalled();
+    expect(mailService.enviarConfirmacionReserva).not.toHaveBeenCalled();
   });
 
   it('considera canceladas reutilizables al buscar ocupación', async () => {
@@ -209,6 +222,12 @@ describe('CitasService', () => {
       }),
     );
     expect(result.estado).toBe(EstadoCita.CANCELADA);
+    expect(mailService.enviarCancelacionCita).toHaveBeenCalledWith(
+      expect.objectContaining({
+        citaId: result.id,
+        pacienteEmail: pacienteUsuario.email,
+      }),
+    );
   });
 
   it('impide que un paciente cancele una cita de otro paciente', async () => {
