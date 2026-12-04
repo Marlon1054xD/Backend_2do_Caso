@@ -17,6 +17,7 @@ import { ActualizarEstadoCitaDto } from './dto/actualizar-estado-cita.dto';
 import { CrearCitaDto } from './dto/crear-cita.dto';
 import { RespuestaCitaDto } from './dto/respuesta-cita.dto';
 import { Cita, EstadoCita } from './entities/cita.entity';
+import { CitasGateway } from './citas.gateway';
 
 const ZONA_HORARIA_NEGOCIO = 'America/Bogota';
 
@@ -30,6 +31,7 @@ export class CitasService {
     private readonly medicosRepository: Repository<Medico>,
     @InjectRepository(Paciente)
     private readonly pacientesRepository: Repository<Paciente>,
+    private readonly citasGateway: CitasGateway,
     @Optional()
     private readonly mailService?: MailService,
   ) {}
@@ -119,6 +121,7 @@ export class CitasService {
       });
     }
 
+    this.citasGateway.notificarCambio(resultado.respuesta);
     return resultado.respuesta;
   }
 
@@ -195,7 +198,7 @@ export class CitasService {
       );
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    const resultado = await this.dataSource.transaction(async (manager) => {
       await this.lockMedico(manager, citaInicial.medico.id);
       const cita = await this.findCitaWithRelations(
         id,
@@ -216,6 +219,9 @@ export class CitasService {
       const guardada = await manager.getRepository(Cita).save(cita);
       return this.toResponse(guardada, cita.paciente, cita.medico);
     });
+
+    this.citasGateway.notificarCambio(resultado);
+    return resultado;
   }
 
   async cancel(
@@ -280,6 +286,7 @@ export class CitasService {
       });
     }
 
+    this.citasGateway.notificarCambio(resultado);
     return resultado;
   }
 
