@@ -28,6 +28,24 @@ npm test -- --runInBand
 
 Swagger está disponible en `http://localhost:3000/docs`. Las rutas de usuarios requieren JWT; registra una cuenta paciente con `POST /auth/register`, inicia sesión con `POST /auth/login` y envía `Authorization: Bearer <access_token>` a `GET /usuarios/me`. Las rutas de administración requieren el rol `ADMIN`.
 
+### Rate limit y CORS
+
+Las rutas generales permiten 60 solicitudes por IP, método y ruta durante
+60 segundos. `POST /auth/login` permite 5 solicitudes por IP durante
+60 segundos; la sexta recibe `429 Too Many Requests` antes de validar las
+credenciales. Al terminar la ventana, se puede intentar de nuevo. Configura los
+límites y ventanas en milisegundos con `RATE_LIMIT_MAX`,
+`RATE_LIMIT_WINDOW_MS`, `LOGIN_RATE_LIMIT_MAX` y
+`LOGIN_RATE_LIMIT_WINDOW_MS`.
+
+`CORS_ALLOWED_ORIGINS` es una lista separada por comas de orígenes exactos,
+compartida por HTTP y Socket.IO. HTTP permite `GET`, `POST`, `PATCH` y
+`OPTIONS`, junto con los headers `Authorization` y `Content-Type`. No se
+requiere `Origin` para clientes como Postman.
+
+Para demostrarlo, inicia la API con las variables de `.env` y usa el flujo de
+[`docs/demo-rate-limit-cors.md`](docs/demo-rate-limit-cors.md).
+
 ### Rutas de seguridad
 
 | Método | Ruta                | Acceso                            |

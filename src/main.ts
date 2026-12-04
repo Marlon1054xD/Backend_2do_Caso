@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { parseCorsAllowedOrigins } from './cors';
+import { configureCors, parseCorsAllowedOrigins } from './cors';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -12,7 +12,7 @@ async function bootstrap() {
     config.get<string>('CORS_ALLOWED_ORIGINS'),
   );
 
-  app.enableCors({ origin: allowedOrigins });
+  configureCors(app, allowedOrigins);
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
