@@ -48,6 +48,58 @@ describe('MailService', () => {
         html: expect.stringContaining('Reserva confirmada'),
       }),
     );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(datos.medicoNombre),
+      }),
+    );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(datos.especialidad),
+      }),
+    );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(datos.fecha),
+      }),
+    );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(datos.hora),
+      }),
+    );
+  });
+
+  it('envía cancelación HTML al paciente con los datos de la cita', async () => {
+    await service.enviarCancelacionCita(datos);
+
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: datos.pacienteEmail,
+        subject: 'Cancelación de cita confirmada',
+        html: expect.stringContaining('Cita cancelada'),
+      }),
+    );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(datos.medicoNombre),
+      }),
+    );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(datos.especialidad),
+      }),
+    );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(datos.fecha),
+      }),
+    );
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(datos.hora),
+      }),
+    );
   });
 
   it('omite destinatarios inválidos', async () => {
