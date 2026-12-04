@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, FindOperator, Repository } from 'typeorm';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { UsuarioAutenticado } from '../auth/interfaces/usuario-autenticado.interface';
@@ -15,6 +16,24 @@ import { ActualizarEstadoCitaDto } from './dto/actualizar-estado-cita.dto';
 import { CrearCitaDto } from './dto/crear-cita.dto';
 import { CitasService } from './citas.service';
 import { Cita, EstadoCita } from './entities/cita.entity';
+
+function crearMailServiceConTransporte(sendMail: jest.Mock): MailService {
+  const config = {
+    get: jest.fn((key: string) => {
+      const values: Record<string, string> = {
+        SMTP_HOST: 'smtp.example.test',
+        SMTP_PORT: '587',
+        SMTP_SECURE: 'false',
+      };
+      return values[key];
+    }),
+  } as unknown as ConfigService;
+  const service = new MailService(config);
+  (
+    service as unknown as { transporter: { sendMail: typeof sendMail } }
+  ).transporter.sendMail = sendMail;
+  return service;
+}
 
 describe('CitasService', () => {
   const pacienteUsuario = {
@@ -208,15 +227,30 @@ describe('CitasService', () => {
     expect(citasGateway.notificarCambio).not.toHaveBeenCalled();
   });
 
-  it('no emite la reserva si falla el correo de confirmación', async () => {
-    jest
-      .mocked(mailService.enviarConfirmacionReserva)
-      .mockRejectedValueOnce(new Error('SMTP no disponible'));
-
-    await expect(service.create(input, pacienteAuth)).rejects.toThrow(
-      'SMTP no disponible',
+  it('conserva la reserva si falla el envío SMTP', async () => {
+    const sendMail = jest
+      .fn()
+      .mockRejectedValue(new Error('SMTP no disponible'));
+    const serviceConFalloSmtp = new CitasService(
+      dataSource,
+      citaRepository,
+      medicoRepository,
+      pacienteRepository,
+      citasGateway,
+      crearMailServiceConTransporte(sendMail),
     );
-    expect(citasGateway.notificarCambio).not.toHaveBeenCalled();
+
+    const result = await serviceConFalloSmtp.create(input, pacienteAuth);
+
+    expect(managerCitaRepository.save).toHaveBeenCalled();
+    expect(result.estado).toBe(EstadoCita.PROGRAMADA);
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: pacienteUsuario.email,
+        subject: 'Reserva de cita confirmada',
+      }),
+    );
+    expect(citasGateway.notificarCambio).toHaveBeenCalledWith(result);
   });
 
   it('cancela una cita programada dentro de la transacción', async () => {
@@ -260,6 +294,7 @@ describe('CitasService', () => {
       }),
     ).rejects.toThrow(ForbiddenException);
     expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(mailService.enviarCancelacionCita).not.toHaveBeenCalled();
     expect(citasGateway.notificarCambio).not.toHaveBeenCalled();
   });
 
@@ -277,6 +312,45 @@ describe('CitasService', () => {
       }),
     ).rejects.toThrow(BadRequestException);
     expect(managerCitaRepository.save).not.toHaveBeenCalled();
+    expect(mailService.enviarCancelacionCita).not.toHaveBeenCalled();
+  });
+
+  it('conserva la cancelación si falla el envío SMTP', async () => {
+    jest.mocked(citaRepository.findOne).mockResolvedValueOnce(citaProgramada);
+    jest
+      .mocked(managerCitaRepository.findOne)
+      .mockResolvedValueOnce(citaProgramada);
+    jest
+      .mocked(managerCitaRepository.save)
+      .mockImplementation(
+        async (cita) => ({ ...cita, estado: EstadoCita.CANCELADA }) as Cita,
+      );
+    const sendMail = jest
+      .fn()
+      .mockRejectedValue(new Error('SMTP no disponible'));
+    const serviceConFalloSmtp = new CitasService(
+      dataSource,
+      citaRepository,
+      medicoRepository,
+      pacienteRepository,
+      citasGateway,
+      crearMailServiceConTransporte(sendMail),
+    );
+
+    const result = await serviceConFalloSmtp.cancel(citaProgramada.id, {
+      id: pacienteUsuario.id,
+      rol: Rol.ADMIN,
+    });
+
+    expect(managerCitaRepository.save).toHaveBeenCalled();
+    expect(result.estado).toBe(EstadoCita.CANCELADA);
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: pacienteUsuario.email,
+        subject: 'Cancelación de cita confirmada',
+      }),
+    );
+    expect(citasGateway.notificarCambio).toHaveBeenCalledWith(result);
   });
 
   it('solo permite completar citas propias programadas', async () => {
