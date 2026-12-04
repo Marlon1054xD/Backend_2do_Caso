@@ -10,6 +10,7 @@ import { Medico } from '../medicos/entities/medico.entity';
 import { Paciente } from '../pacientes/entities/paciente.entity';
 import { Rol } from '../usuarios/enums/rol.enum';
 import { MailService } from '../mail/mail.service';
+import { CitasGateway } from './citas.gateway';
 import { ActualizarEstadoCitaDto } from './dto/actualizar-estado-cita.dto';
 import { CrearCitaDto } from './dto/crear-cita.dto';
 import { CitasService } from './citas.service';
@@ -94,6 +95,9 @@ describe('CitasService', () => {
     enviarConfirmacionReserva: jest.fn().mockResolvedValue(undefined),
     enviarCancelacionCita: jest.fn().mockResolvedValue(undefined),
   } as unknown as MailService;
+  const citasGateway = {
+    notificarCambio: jest.fn(),
+  } as unknown as CitasGateway;
   const dataSource = {
     transaction: jest.fn(
       async (
@@ -106,6 +110,7 @@ describe('CitasService', () => {
     citaRepository,
     medicoRepository,
     pacienteRepository,
+    citasGateway,
     mailService,
   );
 
@@ -162,6 +167,7 @@ describe('CitasService', () => {
         pacienteEmail: pacienteUsuario.email,
       }),
     );
+    expect(citasGateway.notificarCambio).toHaveBeenCalledWith(result);
     expect(JSON.stringify(result)).not.toContain('password');
   });
 
@@ -175,6 +181,7 @@ describe('CitasService', () => {
     );
     expect(managerCitaRepository.save).not.toHaveBeenCalled();
     expect(mailService.enviarConfirmacionReserva).not.toHaveBeenCalled();
+    expect(citasGateway.notificarCambio).not.toHaveBeenCalled();
   });
 
   it('considera canceladas reutilizables al buscar ocupación', async () => {
@@ -198,6 +205,18 @@ describe('CitasService', () => {
       ),
     ).rejects.toThrow(BadRequestException);
     expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(citasGateway.notificarCambio).not.toHaveBeenCalled();
+  });
+
+  it('no emite la reserva si falla el correo de confirmación', async () => {
+    jest
+      .mocked(mailService.enviarConfirmacionReserva)
+      .mockRejectedValueOnce(new Error('SMTP no disponible'));
+
+    await expect(service.create(input, pacienteAuth)).rejects.toThrow(
+      'SMTP no disponible',
+    );
+    expect(citasGateway.notificarCambio).not.toHaveBeenCalled();
   });
 
   it('cancela una cita programada dentro de la transacción', async () => {
@@ -228,6 +247,7 @@ describe('CitasService', () => {
         pacienteEmail: pacienteUsuario.email,
       }),
     );
+    expect(citasGateway.notificarCambio).toHaveBeenCalledWith(result);
   });
 
   it('impide que un paciente cancele una cita de otro paciente', async () => {
@@ -240,6 +260,7 @@ describe('CitasService', () => {
       }),
     ).rejects.toThrow(ForbiddenException);
     expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(citasGateway.notificarCambio).not.toHaveBeenCalled();
   });
 
   it('rechaza cancelar una cita completada', async () => {
@@ -270,6 +291,7 @@ describe('CitasService', () => {
       medicoAuth,
     );
     expect(result.estado).toBe(EstadoCita.COMPLETADA);
+    expect(citasGateway.notificarCambio).toHaveBeenCalledWith(result);
 
     jest.clearAllMocks();
     jest.mocked(citaRepository.findOne).mockResolvedValueOnce(citaProgramada);

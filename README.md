@@ -87,6 +87,34 @@ La colección importable está en
 Configura `baseUrl` y pega los tokens obtenidos para `adminToken`,
 `medicoToken` y `pacienteToken`; el archivo no contiene credenciales reales.
 
+### Notificaciones en tiempo real
+
+Socket.IO está disponible en el namespace `/citas`. Define
+`CORS_ALLOWED_ORIGINS` como una lista separada por comas de orígenes exactos
+(por ejemplo, `http://localhost:5173`). La misma lista se aplica a HTTP y
+Socket.IO.
+
+Conecta enviando el JWT como `auth: { token }` (o en la cabecera
+`Authorization: Bearer <token>`). Luego emite `citas:subscribe` sin datos o con
+`{ "perfilId": 4 }`; el servidor valida el JWT, consulta el usuario y el perfil
+actuales y solo permite un perfil propio. La confirmación llega como
+`citas:subscribed`; una solicitud ajena recibe `citas:error`.
+
+Las reservas, cancelaciones y finalizaciones válidas se envían a las salas del
+paciente y del médico asignado con el evento `citas:actualizada`:
+
+```json
+{
+  "id": 18,
+  "fecha": "2027-03-10",
+  "hora": "14:30:00",
+  "estado": "programada"
+}
+```
+
+La demo automatizada con un paciente, su médico y un perfil ajeno está en
+[`docs/demo-websockets.md`](docs/demo-websockets.md).
+
 <p align="center">
   <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
 </p>
